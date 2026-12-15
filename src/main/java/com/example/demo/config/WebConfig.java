@@ -15,13 +15,18 @@ public class WebConfig implements WebMvcConfigurer {
     @Value("${app.upload.dir:uploads/comprobantes}")
     private String uploadDir;
 
+    /** Orígenes permitidos, separados por comas (p. ej. https://mi-front.vercel.app,http://localhost:4200). */
+    @Value("${CORS_ALLOWED_ORIGINS:*}")
+    private String[] allowedOrigins;
+
     @Override
     public void addCorsMappings(CorsRegistry registry) {
         registry.addMapping("/**")
-                .allowedOriginPatterns("*")
+                .allowedOriginPatterns(allowedOrigins)
                 .allowedMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
                 .allowedHeaders("*")
-                .allowCredentials(true);
+                // La API no usa cookies: sin credenciales, un origen comodín no expone sesiones
+                .allowCredentials(false);
     }
 
     @Override

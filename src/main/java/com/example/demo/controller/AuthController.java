@@ -4,6 +4,7 @@ import com.example.demo.dto.AuthResponse;
 import com.example.demo.dto.LoginRequest;
 import com.example.demo.model.entity.Usuario;
 import com.example.demo.repository.UsuarioRepository;
+import com.example.demo.service.PasswordService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -20,32 +21,35 @@ import java.util.Optional;
 public class AuthController {
 
     private final UsuarioRepository usuarioRepository;
+    private final PasswordService passwordService;
 
     @PostMapping("/login")
     public ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest request) {
         String user = request.getUsuario() != null ? request.getUsuario().trim() : "";
         String pass = request.getClave() != null ? request.getClave().trim() : "";
 
-        // Credenciales oficiales solicitadas: QuispeCastañeda / qcasta14
-        boolean matchesFixedAdmin = 
-                (user.equalsIgnoreCase("QuispeCastañeda") || user.equalsIgnoreCase("QuispeCastaneda") || user.equalsIgnoreCase("brianquispetorres@gmail.com"))
-                && pass.equals("qcasta14");
-
-        // O verificación en base de datos si existe el usuario registrado
+        // Las credenciales viven solo en la base de datos (nunca en el código)
         Optional<Usuario> usuarioDb = usuarioRepository.findByUsernameIgnoreCase(user);
         if (usuarioDb.isEmpty()) {
             usuarioDb = usuarioRepository.findByEmailIgnoreCase(user);
         }
 
-        boolean matchesDb = usuarioDb.isPresent() 
+        if (usuarioDb.isPresent()
                 && Boolean.TRUE.equals(usuarioDb.get().getActivo())
-                && pass.equals(usuarioDb.get().getPassword());
+                && passwordService.matches(pass, usuarioDb.get().getPassword())) {
+            Usuario u = usuarioDb.get();
 
-        if (matchesFixedAdmin || matchesDb) {
-            String nombre = usuarioDb.map(Usuario::getNombre).orElse("Demofilo Quispe Castañeda");
-            String username = usuarioDb.map(Usuario::getUsername).orElse("QuispeCastañeda");
-            String email = usuarioDb.map(Usuario::getEmail).orElse("brianquispetorres@gmail.com");
-            String rol = usuarioDb.map(Usuario::getRol).orElse("Administrador General");
+            // Migración transparente: si la clave seguía en texto plano, se guarda cifrada
+            if (!passwordService.isHashed(u.getPassword())) {
+                u.setPassword(passwordService.hash(pass));
+                usuarioRepository.save(u);
+                log.info("Contraseña del usuario {} migrada a BCrypt", u.getUsername());
+            }
+
+            String nombre = u.getNombre();
+            String username = u.getUsername();
+            String email = u.getEmail();
+            String rol = u.getRol();
 
             AuthResponse response = AuthResponse.builder()
                     .success(true)
@@ -56,7 +60,6 @@ public class AuthController {
                     .email(email)
                     .rol(rol)
                     .isDemo(false)
-                    .avatarUrl("/logo-gestiona-hospedaje.jpg")
                     .build();
 
             log.info("Inicio de sesión exitoso para usuario: {}", username);
@@ -80,7 +83,6 @@ public class AuthController {
                 .token("demo-h2-token-" + System.currentTimeMillis())
                 .nombre("Administrador Demo")
                 .usuario("demo_user")
-                .email("brianquispetorres@gmail.com")
                 .rol("Modo Demostración (H2)")
                 .isDemo(true)
                 .avatarUrl("/demo-avatar.jpg")

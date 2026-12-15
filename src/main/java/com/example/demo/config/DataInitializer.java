@@ -10,6 +10,8 @@ import com.example.demo.model.enums.MetodoPago;
 import com.example.demo.repository.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import com.example.demo.service.PasswordService;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.stereotype.Component;
 
@@ -28,6 +30,14 @@ public class DataInitializer implements CommandLineRunner {
     private final ServicioAdicionalRepository servicioRepository;
     private final PagoRepository pagoRepository;
     private final UsuarioRepository usuarioRepository;
+    private final PasswordService passwordService;
+
+    /** Credenciales del administrador: solo por variables de entorno, nunca en el código. */
+    @Value("${ADMIN_USERNAME:QuispeCastañeda}")
+    private String adminUsername;
+
+    @Value("${ADMIN_PASSWORD:}")
+    private String adminPassword;
 
     @Override
     public void run(String... args) {
@@ -87,7 +97,7 @@ public class DataInitializer implements CommandLineRunner {
                 if (!usuarioRepository.existsByUsernameIgnoreCase("demo_user")) {
                     usuarioRepository.save(Usuario.builder()
                             .username("demo_user")
-                            .password("demo123")
+                            .password(passwordService.hash("demo123"))
                             .nombre("Administrador Demo")
                             .email("brianquispetorres@gmail.com")
                             .rol("Modo Demostración")
@@ -95,16 +105,7 @@ public class DataInitializer implements CommandLineRunner {
                             .build());
                 }
             } else {
-                if (!usuarioRepository.existsByUsernameIgnoreCase("QuispeCastañeda")) {
-                    usuarioRepository.save(Usuario.builder()
-                            .username("QuispeCastañeda")
-                            .password("qcasta14")
-                            .nombre("Demofilo Quispe Castañeda")
-                            .email("brianquispetorres@gmail.com")
-                            .rol("Administrador General")
-                            .activo(true)
-                            .build());
-                }
+                sincronizarAdministrador();
             }
         } catch (Exception e) {
             log.warn("No se pudo crear usuario inicial: {}", e.getMessage());
@@ -466,5 +467,39 @@ public class DataInitializer implements CommandLineRunner {
         pagoRepository.save(pagoCancelado3);
 
         log.info("¡Datos semilla completos cargados con éxito para {}!", esDemo ? "H2 (Demo)" : "MySQL");
+    }
+
+    /**
+     * Administrador de producción (MySQL).
+     * - Si existe ADMIN_PASSWORD: crea el usuario o actualiza su contraseña (cifrada con BCrypt).
+     * - Si no existe: deja el usuario tal como está en la base de datos.
+     */
+    private void sincronizarAdministrador() {
+        boolean hayClave = adminPassword != null && !adminPassword.isBlank();
+        var existente = usuarioRepository.findByUsernameIgnoreCase(adminUsername);
+
+        if (existente.isPresent()) {
+            Usuario admin = existente.get();
+            if (hayClave && !passwordService.matches(adminPassword, admin.getPassword())) {
+                admin.setPassword(passwordService.hash(adminPassword));
+                usuarioRepository.save(admin);
+                log.info("Contraseña del administrador actualizada desde ADMIN_PASSWORD");
+            }
+            return;
+        }
+
+        if (!hayClave) {
+            log.warn("No hay usuario administrador y ADMIN_PASSWORD no está definida: no se crea ninguno.");
+            return;
+        }
+
+        usuarioRepository.save(Usuario.builder()
+                .username(adminUsername)
+                .password(passwordService.hash(adminPassword))
+                .nombre("Demofilo Quispe Castañeda")
+                .rol("Administrador General")
+                .activo(true)
+                .build());
+        log.info("Usuario administrador {} creado", adminUsername);
     }
 }
